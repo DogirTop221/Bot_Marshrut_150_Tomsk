@@ -19,6 +19,7 @@
    - `UPSTASH_REDIS_REST_URL` — REST URL базы Upstash Redis.
    - `UPSTASH_REDIS_REST_TOKEN` — REST token базы Upstash Redis.
    - `NEXT_PUBLIC_APP_URL` — публичный HTTPS URL приложения, например `https://bot-marshrut-150.vercel.app` (используется кнопкой открытия Mini App).
+   - `MAX_PUBLIC_BASE_URL` — публичный HTTPS URL без перенаправлений, который MAX использует для загрузки фото (по умолчанию `https://www.novexproject.ru`; домен `novexproject.ru` перенаправляет на `www`, поэтому для фотографий указан сразу конечный адрес).
 3. Сделайте redeploy после настройки переменных. На Vercel необходим Upstash: локальный fallback в памяти не разделяется между serverless-инстансами и не гарантирует сохранность отметок.
 
 ## Подключение вебхука MAX

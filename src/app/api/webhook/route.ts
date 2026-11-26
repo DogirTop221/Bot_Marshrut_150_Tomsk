@@ -15,13 +15,11 @@ type Button = { type: string; text: string; payload?: string; url?: string };
 type Any = Record<string, any>;
 
 const app = () => {
-  // MAX downloads image attachments server-to-server and may reject redirects.
-  // Prefer Vercel's direct deployment host over a custom domain that can redirect.
+  // MAX's image fetcher can reject an otherwise valid image URL if the host
+  // responds with a redirect. Use the canonical, directly serving hostname.
   const host =
-    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
-    process.env.VERCEL_URL ||
-    process.env.NEXT_PUBLIC_APP_URL ||
-    "http://localhost:3000";
+    process.env.MAX_PUBLIC_BASE_URL ||
+    "https://www.novexproject.ru";
   return /^https?:\/\//i.test(host) ? host.replace(/\/$/, "") : `https://${host}`;
 };
 
@@ -121,16 +119,18 @@ function pointText(
 function scheduleText(version: ScheduleVersion) {
   const { dayType } = tomskNow();
   const dayName = dayType === "weekday" ? "Будний день" : dayType === "saturday" ? "Суббота" : "Воскресенье и праздничный день";
-  const list = (dir: Direction) => {
-    const trips = tripsFor(dir, dayType, version);
-    if (!trips.length) return "Рейсов нет";
-    return trips.map((t) => {
-      const lenin = dir === "to_kislovka" && t.leninTime ? ` · пл. Ленина ${t.leninTime}` : "";
-      const note = t.note ? ` · ${t.note}` : "";
-      return `🚌 ${t.time}${lenin}${note}`;
-    }).join("\n");
-  };
-  return `📅 ${scheduleVersions[version].label}\n━━━━━━━━━━━━━━━━━━\n🗓 ${dayName}\n\n➡️ ТОМСК → КИСЛОВКА\n${list("to_kislovka")}\n\n⬅️ КИСЛОВКА → ТОМСК\n${list("to_tomsk")}\n\n☎️ Диспетчер: 8-952-157-28-27`;
+  const outbound = tripsFor("to_kislovka", dayType, version);
+  const returning = tripsFor("to_tomsk", dayType, version);
+  const list = (trips: typeof outbound, includeLenin = false) =>
+    trips.length
+      ? trips.map((t) => `🚌 ${includeLenin ? (t.leninTime ?? "—") : t.time}${t.note ? ` · ${t.note}` : ""}`).join("\n")
+      : "Отдельное время в опубликованном расписании не указано";
+  const sovietControlTimes = {
+    weekday: "07:10, 08:50, 14:53, 19:57",
+    saturday: "07:09, 09:28, 14:28, 19:39, 20:16",
+    sunday: "07:39, 08:42, 14:54, 20:16",
+  }[dayType];
+  return `📅 ${scheduleVersions[version].label}\n━━━━━━━━━━━━━━━━━━\n🗓 ${dayName}\n\n➡️ ТОМСК → КИСЛОВКА (от Мясокомбината)\n${list(outbound)}\n\n➡️ ТОМСК (пл. Ленина) → КИСЛОВКА\n${list(outbound, true)}\n\n⬅️ КИСЛОВКА → ТОМСК\n${list(returning)}\n\n📍 КИСЛОВКА (ул. Советская)\nКонтрольные времена: ${sovietControlTimes}\nВремя отправления отсюда обратно в Томск в исходных данных отдельно не указано.\n\n☎️ Диспетчер: 8-952-157-28-27`;
 }
 
 const photoFiles = [
