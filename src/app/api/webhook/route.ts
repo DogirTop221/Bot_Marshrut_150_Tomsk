@@ -1,14 +1,12 @@
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
 import {
   nearestFrom,
   scheduleVersions,
-  stops,
   tomskNow,
   tripsFor,
   type Direction,
   type ScheduleVersion,
 } from "@/data/schedule";
-import { saveReport } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -25,8 +23,6 @@ const menu: Button[] = [
   { type: "callback", text: "🚌 Ближайший с Кисловки", payload: "point:kislovka" },
   { type: "callback", text: "📅 Всё расписание", payload: "today" },
   { type: "callback", text: "🖼 Фото расписания", payload: "photos" },
-  { type: "callback", text: "📍 Я в автобусе", payload: "report" },
-  { type: "link", text: "🗺 Открыть Mini App", url: app() },
 ];
 
 async function send(
@@ -67,6 +63,14 @@ async function send(
 const startText =
   "Привет! Я помогу узнать расписание автобуса №150 Томск — Кисловка. Выберите нужное действие:";
 
+function waitLabel(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours && rest) return `Через: ${hours} ч ${rest} мин`;
+  if (hours) return `Через: ${hours} ч`;
+  return `Через: ${rest} мин`;
+}
+
 function pointText(
   point: "meat" | "lenin" | "kislovka",
   version: ScheduleVersion
@@ -81,7 +85,7 @@ function pointText(
       trips
         .map(
           (t, i) =>
-            `${i + 1}) ${t.departure} с МК (Через: ${t.minutes} мин) — на пл. Ленина в ${t.leninTime ?? "—"}${t.note ? ` (${t.note})` : ""}`
+            `${i + 1}) ${t.departure} с МК (${waitLabel(t.minutes)}) — на пл. Ленина в ${t.leninTime ?? "—"}${t.note ? ` (${t.note})` : ""}`
         )
         .join("\n")
     );
@@ -91,7 +95,7 @@ function pointText(
       trips
         .map(
           (t, i) =>
-            `${i + 1}) ${t.time} (Через: ${t.minutes} мин) — выехал с МК в ${t.departure}`
+            `${i + 1}) ${t.time} (${waitLabel(t.minutes)}) — выехал с МК в ${t.departure}`
         )
         .join("\n")
     );
@@ -100,7 +104,7 @@ function pointText(
     trips
       .map(
         (t, i) =>
-          `${i + 1}) ${t.time} с Кисловки (Через: ${t.minutes} мин)${t.note ? ` (${t.note})` : ""}`
+          `${i + 1}) ${t.time} с Кисловки (${waitLabel(t.minutes)})${t.note ? ` (${t.note})` : ""}`
       )
       .join("\n")
   );
@@ -108,20 +112,17 @@ function pointText(
 
 function scheduleText(version: ScheduleVersion) {
   const { dayType } = tomskNow();
-  const dayName =
-    dayType === "weekday"
-      ? "будни"
-      : dayType === "saturday"
-      ? "суббота"
-      : "воскресенье и праздники";
-  const format = (dir: Direction) =>
-    tripsFor(dir, dayType, version)
-      .map(
-        (t) =>
-          `${t.time}${t.leninTime ? ` (пл. Ленина ${t.leninTime})` : ""}${t.note ? ` (${t.note})` : ""}`
-      )
-      .join(" · ");
-  return `📅 ${scheduleVersions[version].label}\nРасписание на сегодня (${dayName})\n\nТомск → Кисловка:\n${format("to_kislovka")}\n\nКисловка → Томск:\n${format("to_tomsk")}\n\nДиспетчер: 8-952-157-28-27`;
+  const dayName = dayType === "weekday" ? "Будний день" : dayType === "saturday" ? "Суббота" : "Воскресенье и праздничный день";
+  const list = (dir: Direction) => {
+    const trips = tripsFor(dir, dayType, version);
+    if (!trips.length) return "Рейсов нет";
+    return trips.map((t) => {
+      const lenin = dir === "to_kislovka" && t.leninTime ? ` · пл. Ленина ${t.leninTime}` : "";
+      const note = t.note ? ` · ${t.note}` : "";
+      return `🚌 ${t.time}${lenin}${note}`;
+    }).join("\n");
+  };
+  return `📅 ${scheduleVersions[version].label}\n━━━━━━━━━━━━━━━━━━\n🗓 ${dayName}\n\n➡️ ТОМСК → КИСЛОВКА\n${list("to_kislovka")}\n\n⬅️ КИСЛОВКА → ТОМСК\n${list("to_tomsk")}\n\n☎️ Диспетчер: 8-952-157-28-27`;
 }
 
 const photoFiles = [
@@ -213,47 +214,10 @@ export async function POST(request: Request) {
         [{ type: "image", payload: { url: `${app()}/images/${file}` } }]
       );
     }
-  } else if (choice === "report") {
-    await send(target, "Выберите направление:", [
-      { type: "callback", text: "→ В Кисловку", payload: "dir:to_kislovka" },
-      { type: "callback", text: "← В Томск", payload: "dir:to_tomsk" },
-    ]);
-  } else if (choice.startsWith("dir:")) {
-    const direction: Direction = choice.endsWith("to_tomsk")
-      ? "to_tomsk"
-      : "to_kislovka";
-    await send(
-      target,
-      "Выберите текущую остановку:",
-      stops[direction].map((s) => ({
-        type: "callback",
-        text: s.name,
-        payload: `stop:${direction}:${s.id}`,
-      }))
-    );
-  } else if (choice.startsWith("stop:")) {
-    const [, dir, id] = choice.split(":");
-    const direction: Direction =
-      dir === "to_tomsk" ? "to_tomsk" : "to_kislovka";
-    const stop = stops[direction].find((s) => s.id === id);
-    if (stop && userId) {
-      await saveReport({
-        userId: String(userId),
-        direction,
-        stopId: stop.id,
-        stopName: stop.name,
-        createdAt: Date.now(),
-      });
-      await send(
-        target,
-        `✅ Отметка сохранена: ${stop.name}. Она видна 45 минут.`
-      );
-    } else {
-      await send(target, "Не удалось сохранить отметку.");
-    }
   } else {
     await send(target, startText);
   }
 
   return NextResponse.json({ ok: true });
 }
+

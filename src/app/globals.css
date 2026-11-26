@@ -4,3 +4,5 @@
 
 @media(prefers-color-scheme:dark){:root{--bg:#111a17;--card:#1c2823;--text:#ecf3ef;--muted:#9aa9a1;--line:#304039;--green:#63d2a2;--mint:#203b2d}.direction,.day-picker{background:#25332c}.direction button.selected,.day-picker button.chosen{background:#33453b}.arrival{background:linear-gradient(140deg,#146849,#104c39)}.logo,.action{background:#1b9b6c}}
 :root[data-theme="dark"]{--bg:#111a17;--card:#1c2823;--text:#ecf3ef;--muted:#9aa9a1;--line:#304039;--green:#63d2a2;--mint:#203b2d}:root[data-theme="dark"] .direction,:root[data-theme="dark"] .day-picker{background:#25332c}:root[data-theme="dark"] .direction button.selected,:root[data-theme="dark"] .day-picker button.chosen{background:#33453b}:root[data-theme="dark"] .arrival{background:linear-gradient(140deg,#146849,#104c39)}:root[data-theme="dark"] .logo,:root[data-theme="dark"] .action{background:#1b9b6c}
+
+.notice-card{position:relative;width:min(100%,380px);padding:48px 24px 26px;border-radius:18px;background:var(--card);color:var(--text);text-align:center;box-shadow:0 18px 60px #0005}.notice-card h2{margin:0;font:700 18px/1.45 Manrope,sans-serif}
