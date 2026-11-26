@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import {
   nearestFrom,
   scheduleVersions,
@@ -45,9 +45,9 @@ async function send(
       : []),
   ];
 
-  const query = target.userId
-    ? `user_id=${encodeURIComponent(target.userId)}`
-    : `chat_id=${encodeURIComponent(target.chatId!)}`;
+  const query = target.chatId
+    ? `chat_id=${encodeURIComponent(target.chatId)}`
+    : `user_id=${encodeURIComponent(target.userId!)}`;
 
   const response = await fetch(`${api}/messages?${query}`, {
     method: "POST",
@@ -147,20 +147,34 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const message = update.message ?? update.message_created?.message ?? update;
-  const callback = update.callback ?? update.message_callback ?? {};
+  const callback = update.callback ?? update.message_callback ?? null;
+  const message = update.message ?? update.message_created?.message ?? callback?.message ?? update;
+  const callbackId = callback?.callback_id;
   const chatId =
     message?.recipient?.chat_id ??
-    message?.chat_id ??
-    callback?.message?.recipient?.chat_id;
+    callback?.message?.recipient?.chat_id ??
+    message?.chat_id;
   const userId =
-    message?.sender?.user_id ??
     callback?.user?.user_id ??
+    message?.sender?.user_id ??
     update?.user?.user_id ??
     message?.sender?.id;
 
+  // Acknowledge callback so MAX closes the button's pending state.
+  if (callbackId) {
+    const ack = await fetch(`${api}/answers?callback_id=${encodeURIComponent(String(callbackId))}`, {
+      method: "POST",
+      headers: { Authorization: token, "Content-Type": "application/json" },
+      body: JSON.stringify({ notification: "" }),
+    });
+    if (!ack.ok) {
+      const detail = await ack.text().catch(() => "");
+      console.error(`MAX callback acknowledgement failed (${ack.status}): ${detail.slice(0, 500)}`);
+    }
+  }
+
   const text = String(message?.body?.text ?? message?.text ?? "").trim();
-  const choice = String(callback?.payload ?? text).toLowerCase();
+  const choice = String(callback?.payload ?? text).trim().toLowerCase();
 
   if (!chatId && !userId) return NextResponse.json({ ok: true });
 
