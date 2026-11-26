@@ -10,7 +10,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const api = "https://platform-api.max.ru";
+const api = "https://platform-api2.max.ru";
 type Button = { type: string; text: string; payload?: string; url?: string };
 type Any = Record<string, any>;
 
@@ -136,16 +136,86 @@ function scheduleText(version: ScheduleVersion) {
 const photoFiles = [
   "schedule-1-weekdays.jpg",
   "schedule-1-weekend.jpg",
-  "schedule-2-graphs.webp",
-];
+  "schedule-2-graphs.jpg",
+] as const;
 
-// Send every schedule image as an attachment in ONE MAX message request.
+// MAX recommends uploading images and sending their tokens, rather than
+// asking MAX to fetch image URLs from our deployment. Cache tokens per instance.
+const uploadedImageTokens = new Map<string, string>();
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function findUploadToken(value: Any): string | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  if (typeof value.token === "string" && value.token) return value.token;
+  for (const child of Object.values(value)) {
+    const token = findUploadToken(child);
+    if (token) return token;
+  }
+  return undefined;
+}
+
+async function uploadImage(file: (typeof photoFiles)[number], botToken: string) {
+  const cached = uploadedImageTokens.get(file);
+  if (cached) return cached;
+
+  const imageResponse = await fetch(`${app()}/images/${file}`, { cache: "force-cache" });
+  if (!imageResponse.ok) {
+    throw new Error(`Cannot read image ${file} from public URL (${imageResponse.status})`);
+  }
+  const image = await imageResponse.arrayBuffer();
+  const mime = "image/jpeg";
+
+  const initResponse = await fetch(`${api}/uploads?type=image`, {
+    method: "POST",
+    headers: { Authorization: botToken, Accept: "application/json" },
+  });
+  const initText = await initResponse.text();
+  if (!initResponse.ok) {
+    throw new Error(`MAX image upload init failed (${initResponse.status}): ${initText.slice(0, 500)}`);
+  }
+  const init = JSON.parse(initText) as Any;
+  if (typeof init.url !== "string") {
+    throw new Error(`MAX image upload did not return url: ${initText.slice(0, 300)}`);
+  }
+
+  const form = new FormData();
+  form.append("data", new Blob([image], { type: mime }), file);
+  const uploadResponse = await fetch(init.url, {
+    method: "POST",
+    headers: { Authorization: botToken },
+    body: form,
+  });
+  const uploadText = await uploadResponse.text();
+  if (!uploadResponse.ok) {
+    throw new Error(`MAX image upload failed (${uploadResponse.status}): ${uploadText.slice(0, 500)}`);
+  }
+
+  let result: Any;
+  try {
+    result = JSON.parse(uploadText);
+  } catch {
+    throw new Error(`MAX image upload returned invalid JSON: ${uploadText.slice(0, 300)}`);
+  }
+  const token = findUploadToken(result) ?? (typeof init.token === "string" ? init.token : undefined);
+  if (!token) throw new Error(`MAX image upload response has no token: ${uploadText.slice(0, 500)}`);
+
+  uploadedImageTokens.set(file, token);
+  return token;
+}
+
+// Upload 3 images, then attach them together in exactly ONE message request.
 async function sendSchedulePhotos(target: { chatId?: string | number; userId?: string | number }) {
-  const attachments = photoFiles.map((file) => ({
-    type: "image",
-    payload: { url: `${app()}/images/${file}` },
-  }));
+  const botToken = process.env.MAX_BOT_TOKEN;
+  if (!botToken) throw new Error("MAX_BOT_TOKEN is not configured");
 
+  const attachments: Any[] = [];
+  for (const file of photoFiles) {
+    const token = await uploadImage(file, botToken);
+    attachments.push({ type: "image", payload: { token } });
+  }
+
+  // MAX notes image processing may continue briefly after upload completes.
+  await sleep(1200);
   await send(
     target,
     "🖼 Официальные расписания маршрута №150 (29.12.2025 / графики от 27.12.2025)",
