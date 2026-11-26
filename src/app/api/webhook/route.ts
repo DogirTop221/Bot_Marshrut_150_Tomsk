@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import {
   nearestFrom,
   scheduleVersions,
@@ -14,8 +14,16 @@ const api = "https://platform-api.max.ru";
 type Button = { type: string; text: string; payload?: string; url?: string };
 type Any = Record<string, any>;
 
-const app = () =>
-  process.env.NEXT_PUBLIC_APP_URL || "https://novexproject.ru";
+const app = () => {
+  // MAX downloads image attachments server-to-server and may reject redirects.
+  // Prefer Vercel's direct deployment host over a custom domain that can redirect.
+  const host =
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+    process.env.VERCEL_URL ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    "http://localhost:3000";
+  return /^https?:\/\//i.test(host) ? host.replace(/\/$/, "") : `https://${host}`;
+};
 
 const menu: Button[] = [
   { type: "callback", text: "🚌 Ближайший рейс с МК", payload: "point:meat" },
@@ -131,6 +139,26 @@ const photoFiles = [
   "schedule-2-graphs.webp",
 ];
 
+// Send every schedule image as an attachment in ONE MAX message request.
+async function sendSchedulePhotos(target: { chatId?: string | number; userId?: string | number }) {
+  const attachments = photoFiles.map((file) => ({
+    type: "image",
+    payload: { url: `${app()}/images/${file}` },
+  }));
+
+  await send(
+    target,
+    "🖼 Официальные расписания маршрута №150 (29.12.2025 / графики от 27.12.2025)",
+    [],
+    attachments
+  );
+}
+
+// MAX may redeliver the same callback when its webhook response is delayed.
+// Keep a short-lived in-process guard to avoid duplicate replies in local/dev.
+const processedCallbacks = new Map<string, number>();
+const CALLBACK_DEDUPE_TTL_MS = 10 * 60 * 1000;
+
 export async function POST(request: Request) {
   const token = process.env.MAX_BOT_TOKEN;
   if (!token) {
@@ -163,7 +191,18 @@ export async function POST(request: Request) {
 
   // Acknowledge callback so MAX closes the button's pending state.
   if (callbackId) {
-    const ack = await fetch(`${api}/answers?callback_id=${encodeURIComponent(String(callbackId))}`, {
+    const callbackKey = String(callbackId);
+    const now = Date.now();
+    for (const [key, expiresAt] of processedCallbacks) {
+      if (expiresAt <= now) processedCallbacks.delete(key);
+    }
+    const duplicateCallback = processedCallbacks.has(callbackKey);
+    processedCallbacks.set(callbackKey, now + CALLBACK_DEDUPE_TTL_MS);
+    if (processedCallbacks.size > 1000) {
+      const oldestKey = processedCallbacks.keys().next().value;
+      if (oldestKey) processedCallbacks.delete(oldestKey);
+    }
+    const ack = await fetch(`${api}/answers?callback_id=${encodeURIComponent(callbackKey)}`, {
       method: "POST",
       headers: { Authorization: token, "Content-Type": "application/json" },
       body: JSON.stringify({ notification: "" }),
@@ -172,6 +211,7 @@ export async function POST(request: Request) {
       const detail = await ack.text().catch(() => "");
       console.error(`MAX callback acknowledgement failed (${ack.status}): ${detail.slice(0, 500)}`);
     }
+    if (duplicateCallback) return NextResponse.json({ ok: true, duplicate: true });
   }
 
   const text = String(message?.body?.text ?? message?.text ?? "").trim();
@@ -206,14 +246,7 @@ export async function POST(request: Request) {
   } else if (choice === "version:1" || choice === "version:2") {
     await send(target, scheduleText(choice.endsWith("2") ? "2" : "1"));
   } else if (choice === "photos") {
-    for (const file of photoFiles) {
-      await send(
-        target,
-        `Официальное расписание: ${file}`,
-        [],
-        [{ type: "image", payload: { url: `${app()}/images/${file}` } }]
-      );
-    }
+    await sendSchedulePhotos(target);
   } else {
     await send(target, startText);
   }
