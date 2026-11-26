@@ -130,7 +130,7 @@ function scheduleText(version: ScheduleVersion) {
     saturday: "07:09, 09:28, 14:28, 19:39, 20:16",
     sunday: "07:39, 08:42, 14:54, 20:16",
   }[dayType];
-  return `📅 ${scheduleVersions[version].label}\n━━━━━━━━━━━━━━━━━━\n🗓 ${dayName}\n\n➡️ ТОМСК → КИСЛОВКА (от Мясокомбината)\n${list(outbound)}\n\n➡️ ТОМСК (пл. Ленина) → КИСЛОВКА\n${list(outbound, true)}\n\n⬅️ КИСЛОВКА → ТОМСК\n${list(returning)}\n\n📍 КИСЛОВКА (ул. Советская)\nКонтрольные времена: ${sovietControlTimes}\nВремя отправления отсюда обратно в Томск в исходных данных отдельно не указано.\n\n☎️ Диспетчер: 8-952-157-28-27`;
+  return `📅 ${scheduleVersions[version].label}\n━━━━━━━━━━━━━━━━━━\n🗓 ${dayName}\n\n➡️ ТОМСК → КИСЛОВКА (от Мясокомбината)\n${list(outbound)}\n\n➡️ ТОМСК (пл. Ленина) → КИСЛОВКА\n${list(outbound, true)}\n\n⬅️ КИСЛОВКА → ТОМСК\n${list(returning)}\n\n➡️ КИСЛОВКА (ул. Советская) → ТОМСК\nОтдельное время отправления с остановки «ул. Советская» в предоставленном расписании не указано.\nКонтрольные времена для д. Кисловка (ул. Советская): ${sovietControlTimes}\n\n☎️ Диспетчер: 8-952-157-28-27`;
 }
 
 const photoFiles = [
