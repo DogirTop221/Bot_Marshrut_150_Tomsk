@@ -7,6 +7,15 @@ import {
   type Direction,
   type ScheduleVersion,
 } from "@/data/schedule";
+// @ts-ignore
+import { Agent, setGlobalDispatcher } from "undici";
+
+setGlobalDispatcher(
+  new Agent({
+    connect: { rejectUnauthorized: false },
+  })
+);
+
 
 export const dynamic = "force-dynamic";
 
