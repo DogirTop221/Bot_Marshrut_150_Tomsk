@@ -5,7 +5,6 @@ import {
   scheduleVersions,
   tomskNow,
   tripsFor,
-  type Direction,
   type ScheduleVersion,
 } from "@/data/schedule";
 
@@ -75,8 +74,7 @@ const app = () => {
   // MAX's image fetcher can reject an otherwise valid image URL if the host
   // responds with a redirect. Use the canonical, directly serving hostname.
   const host =
-    process.env.MAX_PUBLIC_BASE_URL ||
-    "https://www.novexproject.ru";
+    process.env.MAX_PUBLIC_BASE_URL || "https://www.novexproject.ru";
   return /^https?:\/\//i.test(host) ? host.replace(/\/$/, "") : `https://${host}`;
 };
 
@@ -280,103 +278,116 @@ async function sendSchedulePhotos(target: { chatId?: string | number; userId?: s
     attachments.push({ type: "image", payload: { token } });
   }
 
-Используйте код с осторожностью.
-// MAX notes image processing may continue briefly after upload completes.
-await sleep(1200);
-await send(
-target,
-"🖼 Официальные расписания маршрута №150 (29.12.2025 / графики от 27.12.2025)",
-[],
-attachments
-);
+  // MAX notes image processing may continue briefly after upload completes.
+  await sleep(1200);
+  await send(
+    target,
+    "🖼 Официальные расписания маршрута №150 (29.12.2025 / графики от 27.12.2025)",
+    [],
+    attachments
+  );
 }
+
 // MAX may redeliver the same callback when its webhook response is delayed.
 // Keep a short-lived in-process guard to avoid duplicate replies in local/dev.
 const processedCallbacks = new Map<string, number>();
 const CALLBACK_DEDUPE_TTL_MS = 10 * 60 * 1000;
+
 export async function POST(request: Request) {
-const token = process.env.MAX_BOT_TOKEN;
-if (!token) {
-console.error("MAX_BOT_TOKEN is not configured");
-return NextResponse.json(
-{ error: "Bot is not configured: MAX_BOT_TOKEN is missing" },
-{ status: 503 }
-);
-}
-let update: Any;
-try {
-update = await request.json();
-} catch {
-return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-}
-const callback = update.callback ?? update.message_callback ?? null;
-const message = update.message ?? update.message_created?.message ?? callback?.message ?? update;
-const callbackId = callback?.callback_id;
-const chatId =
-message?.recipient?.chat_id ??
-callback?.message?.recipient?.chat_id ??
-message?.chat_id;
-const userId =
-callback?.user?.user_id ??
-message?.sender?.user_id ??
-update?.user?.user_id ??
-message?.sender?.id;
-// Acknowledge callback so MAX closes the button's pending state.
-if (callbackId) {
-const callbackKey = String(callbackId);
-const now = Date.now();
-for (const [key, expiresAt] of processedCallbacks) {
-if (expiresAt <= now) processedCallbacks.delete(key);
-}
-const duplicateCallback = processedCallbacks.has(callbackKey);
-processedCallbacks.set(callbackKey, now + CALLBACK_DEDUPE_TTL_MS);
-if (processedCallbacks.size > 1000) {
-const oldestKey = processedCallbacks.keys().next().value;
-if (oldestKey) processedCallbacks.delete(oldestKey);
-}
-const ack = await maxRequest(${api}/answers?callback_id=${encodeURIComponent(callbackKey)}, {
-method: "POST",
-headers: { Authorization: token, "Content-Type": "application/json" },
-body: JSON.stringify({ notification: "" }),
-});
-if (!ack.ok) {
-const detail = await ack.text().catch(() => "");
-console.error(MAX callback acknowledgement failed (${ack.status}): ${detail.slice(0, 500)});
-}
-if (duplicateCallback) return NextResponse.json({ ok: true, duplicate: true });
-}
-const text = String(message?.body?.text ?? message?.text ?? "").trim();
-const choice = String(callback?.payload ?? text).trim().toLowerCase();
-if (!chatId && !userId) return NextResponse.json({ ok: true });
-const target = { chatId, userId };
-if (choice === "/start" || choice === "начать" || !choice) {
-await send(target, startText);
-} else if (
-choice === "point:meat" ||
-choice.includes("ближайший рейс с мк")
-) {
-await send(target, pointText("meat", "1"));
-} else if (
-choice === "point:lenin" ||
-choice.includes("пл. ленина")
-) {
-await send(target, pointText("lenin", "1"));
-} else if (
-choice === "point:kislovka" ||
-choice.includes("с кисловки")
-) {
-await send(target, pointText("kislovka", "1"));
-} else if (choice === "today") {
-await send(target, scheduleText("1"), [
-{ type: "callback", text: "Расписание №1", payload: "version:1" },
-{ type: "callback", text: "Расписание №2", payload: "version:2" },
-]);
-} else if (choice === "version:1" || choice === "version:2") {
-await send(target, scheduleText(choice.endsWith("2") ? "2" : "1"));
-} else if (choice === "photos") {
-await sendSchedulePhotos(target);
-} else {
-await send(target, startText);
-}
-return NextResponse.json({ ok: true });
+  const token = process.env.MAX_BOT_TOKEN;
+  if (!token) {
+    console.error("MAX_BOT_TOKEN is not configured");
+    return NextResponse.json(
+      { error: "Bot is not configured: MAX_BOT_TOKEN is missing" },
+      { status: 503 }
+    );
+  }
+
+  let update: Any;
+  try {
+    update = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  const callback = update.callback ?? update.message_callback ?? null;
+  const message = update.message ?? update.message_created?.message ?? callback?.message ?? update;
+  const callbackId = callback?.callback_id;
+  const chatId =
+    message?.recipient?.chat_id ??
+    callback?.message?.recipient?.chat_id ??
+    message?.chat_id;
+  const userId =
+    callback?.user?.user_id ??
+    message?.sender?.user_id ??
+    update?.user?.user_id ??
+    message?.sender?.id;
+
+  // Acknowledge callback so MAX closes the button's pending state.
+  if (callbackId) {
+    const callbackKey = String(callbackId);
+    const now = Date.now();
+    for (const [key, expiresAt] of processedCallbacks) {
+      if (expiresAt <= now) processedCallbacks.delete(key);
+    }
+    const duplicateCallback = processedCallbacks.has(callbackKey);
+    processedCallbacks.set(callbackKey, now + CALLBACK_DEDUPE_TTL_MS);
+
+    if (processedCallbacks.size > 1000) {
+      const oldestKey = processedCallbacks.keys().next().value;
+      if (oldestKey) processedCallbacks.delete(oldestKey);
+    }
+
+    // Исправлено: добавлены обратные кавычки (template literal)
+    const ack = await maxRequest(`${api}/answers?callback_id=${encodeURIComponent(callbackKey)}`, {
+      method: "POST",
+      headers: { Authorization: token, "Content-Type": "application/json" },
+      body: JSON.stringify({ notification: "" }),
+    });
+
+    if (!ack.ok) {
+      const detail = await ack.text().catch(() => "");
+      console.error(`MAX callback acknowledgement failed (${ack.status}): ${detail.slice(0, 500)}`);
+    }
+
+    if (duplicateCallback) return NextResponse.json({ ok: true, duplicate: true });
+  }
+
+  const text = String(message?.body?.text ?? message?.text ?? "").trim();
+  const choice = String(callback?.payload ?? text).trim().toLowerCase();
+
+  if (!chatId && !userId) return NextResponse.json({ ok: true });
+  const target = { chatId, userId };
+
+  if (choice === "/start" || choice === "начать" || !choice) {
+    await send(target, startText);
+  } else if (
+    choice === "point:meat" ||
+    choice.includes("ближайший рейс с мк")
+  ) {
+    await send(target, pointText("meat", "1"));
+  } else if (
+    choice === "point:lenin" ||
+    choice.includes("пл. ленина")
+  ) {
+    await send(target, pointText("lenin", "1"));
+  } else if (
+    choice === "point:kislovka" ||
+    choice.includes("с кисловки")
+  ) {
+    await send(target, pointText("kislovka", "1"));
+  } else if (choice === "today") {
+    await send(target, scheduleText("1"), [
+      { type: "callback", text: "Расписание №1", payload: "version:1" },
+      { type: "callback", text: "Расписание №2", payload: "version:2" },
+    ]);
+  } else if (choice === "version:1" || choice === "version:2") {
+    await send(target, scheduleText(choice.endsWith("2") ? "2" : "1"));
+  } else if (choice === "photos") {
+    await sendSchedulePhotos(target);
+  } else {
+    await send(target, startText);
+  }
+
+  return NextResponse.json({ ok: true });
 }
